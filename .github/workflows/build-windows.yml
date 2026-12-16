@@ -1,0 +1,93 @@
+name: Build Windows application
+
+on:
+  push:
+    branches:
+      - main
+      - "desktop/**"
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      PROJECT_PATH: src/BulletinScolaire/BulletinScolaire.csproj
+      TEST_PATH: tests/BulletinScolaire.Tests/BulletinScolaire.Tests.csproj
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer le SDK .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Définir la version
+        shell: pwsh
+        run: |
+          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "0.1.0" }
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Restaurer les dépendances
+        run: dotnet restore $env:TEST_PATH
+
+      - name: Exécuter les tests
+        run: dotnet test $env:TEST_PATH --configuration Release --no-restore --verbosity normal
+
+      - name: Publier le logiciel autonome
+        run: >-
+          dotnet publish $env:PROJECT_PATH
+          --configuration Release
+          --runtime win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:IncludeAllContentForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:Version=$env:APP_VERSION
+          --output artifacts/portable
+
+      - name: Installer Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
+            choco install innosetup --yes --no-progress
+          }
+          $compiler = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if (-not $compiler) {
+            $compiler = Get-ChildItem "C:/Program Files (x86)","C:/Program Files" -Filter ISCC.exe -Recurse -ErrorAction SilentlyContinue |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $compiler) { throw "Le compilateur Inno Setup (ISCC.exe) est introuvable." }
+          New-Item -ItemType Directory -Force -Path artifacts/installer | Out-Null
+          $publishDir = Join-Path $env:GITHUB_WORKSPACE "artifacts/portable"
+          $outputDir = Join-Path $env:GITHUB_WORKSPACE "artifacts/installer"
+          & $compiler "/DAppVersion=$env:APP_VERSION" "/DPublishDir=$publishDir" "/DOutputDir=$outputDir" "installer/BulletinScolaire.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publier les fichiers téléchargeables
+        uses: actions/upload-artifact@v4
+        with:
+          name: BulletinScolaire-Windows-${{ github.ref_name }}
+          path: |
+            artifacts/portable/BulletinScolaire.exe
+            artifacts/installer/BulletinScolaire-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Créer la Release GitHub pour une version balisée
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/portable/BulletinScolaire.exe
+            artifacts/installer/BulletinScolaire-Setup.exe

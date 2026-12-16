@@ -1,0 +1,16 @@
+# Visual Studio / .NET
+.vs/
+**/bin/
+**/obj/
+*.user
+*.suo
+
+# Build and release outputs
+artifacts/
+dist/
+publish/
+
+# Local school data and logs
+school-data.json
+BulletinScolaire-Sauvegarde*.json
+*.log
