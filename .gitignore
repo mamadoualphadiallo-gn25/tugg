@@ -1,16 +1,11 @@
-# Visual Studio / .NET
-.vs/
-**/bin/
-**/obj/
-*.user
-*.suo
-
-# Build and release outputs
-artifacts/
-dist/
-publish/
-
-# Local school data and logs
-school-data.json
-BulletinScolaire-Sauvegarde*.json
-*.log
+.dart_tool/
+.packages
+.pub/
+build/
+coverage/
+.flutter-plugins
+.flutter-plugins-dependencies
+.metadata
+windows/flutter/ephemeral/
+.DS_Store
+Thumbs.db

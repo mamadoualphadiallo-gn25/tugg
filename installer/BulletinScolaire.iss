@@ -1,43 +1,36 @@
-#ifndef AppVersion
-  #define AppVersion "0.1.0"
-#endif
-#ifndef PublishDir
-  #define PublishDir "..\artifacts\portable"
-#endif
-#ifndef OutputDir
-  #define OutputDir "..\artifacts\installer"
-#endif
+#define AppVersion GetEnv("AppVersion")
+#define PublishDir GetEnv("PublishDir")
+#define OutputDir GetEnv("OutputDir")
 
 [Setup]
-AppId={{B78D672E-8B96-4B4B-99B4-0D9416D6A813}
+AppId={{9B869378-6C78-44AB-ACAF-6A728D436041}
 AppName=Bulletin Scolaire
 AppVersion={#AppVersion}
-AppPublisher=Bulletin Scolaire
-DefaultDirName={localappdata}\Programs\BulletinScolaire
+AppPublisher=Complexe Scolaire Nialy International de Guinée
+DefaultDirName={autopf}\BulletinScolaire
 DefaultGroupName=Bulletin Scolaire
-UninstallDisplayIcon={app}\BulletinScolaire.exe
-SetupIconFile=..\src\BulletinScolaire\Assets\BulletinScolaire.ico
 OutputDir={#OutputDir}
 OutputBaseFilename=BulletinScolaire-Setup
+ArchitecturesAllowed=x64
+ArchitecturesInstallIn64BitMode=x64
+PrivilegesRequired=admin
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-PrivilegesRequired=lowest
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
-DisableProgramGroupPage=yes
-CloseApplications=yes
-RestartApplications=no
+UninstallDisplayName=Bulletin Scolaire
+
+[Languages]
+Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Créer un raccourci sur le bureau"; GroupDescription: "Raccourcis supplémentaires :"; Flags: unchecked
+Name: "desktopicon"; Description: "Créer une icône sur le bureau"; GroupDescription: "Raccourcis :"; Flags: unchecked
 
 [Files]
-Source: "{#PublishDir}\BulletinScolaire.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Bulletin Scolaire"; Filename: "{app}\BulletinScolaire.exe"
-Name: "{autodesktop}\Bulletin Scolaire"; Filename: "{app}\BulletinScolaire.exe"; Tasks: desktopicon
+Name: "{group}\Bulletin Scolaire"; Filename: "{app}\bulletin_scolaire.exe"
+Name: "{autodesktop}\Bulletin Scolaire"; Filename: "{app}\bulletin_scolaire.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\BulletinScolaire.exe"; Description: "Lancer Bulletin Scolaire"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\bulletin_scolaire.exe"; Description: "Lancer Bulletin Scolaire"; Flags: nowait postinstall skipifsilent
