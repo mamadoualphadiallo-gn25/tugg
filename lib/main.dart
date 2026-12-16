@@ -1,4 +1,5 @@
-import 'dart:io';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -26,7 +27,6 @@ class BulletinScolaireApp extends StatefulWidget {
 
 class _BulletinScolaireAppState extends State<BulletinScolaireApp> {
   final AppController controller = AppController();
-  int selectedPage = 0;
 
   @override
   void initState() {
@@ -63,17 +63,14 @@ class _BulletinScolaireAppState extends State<BulletinScolaireApp> {
 
   Future<void> _importWorkbook(BuildContext context) async {
     try {
-      final picked = await FilePicker.platform.pickFiles(
+      final item = await FilePicker.pickFile(
         dialogTitle: 'Choisir le classeur scolaire',
         type: FileType.custom,
         allowedExtensions: const <String>['xlsx'],
-        allowMultiple: false,
-        withData: true,
       );
-      if (picked == null || picked.files.isEmpty) return;
-      final item = picked.files.single;
-      final bytes = item.bytes ?? (item.path == null ? null : await File(item.path!).readAsBytes());
-      if (bytes == null) throw const FormatException('Le fichier sélectionné est vide ou inaccessible.');
+      if (item == null) return;
+      final bytes = await item.readAsBytes();
+      if (bytes.isEmpty) throw const FormatException('Le fichier sélectionné est vide.');
 
       var replace = true;
       if (controller.data.students.isNotEmpty) {
@@ -101,14 +98,13 @@ class _BulletinScolaireAppState extends State<BulletinScolaireApp> {
 
   Future<void> _exportBackup(BuildContext context) async {
     try {
-      final path = await FilePicker.platform.saveFile(
+      final saved = await FilePicker.saveFile(
         dialogTitle: 'Enregistrer la sauvegarde',
         fileName: 'bulletin-scolaire-sauvegarde.json',
-        type: FileType.custom,
+        bytes: Uint8List.fromList(utf8.encode(DataStore.exportJson(controller.data))),
         allowedExtensions: const <String>['json'],
       );
-      if (path == null) return;
-      await File(path).writeAsString(DataStore.exportJson(controller.data));
+      if (saved == null) return;
       _message(context, 'La sauvegarde a été enregistrée.');
     } catch (error) {
       _message(context, 'Sauvegarde impossible : ' + error.toString(), isError: true);
@@ -117,16 +113,14 @@ class _BulletinScolaireAppState extends State<BulletinScolaireApp> {
 
   Future<void> _restoreBackup(BuildContext context) async {
     try {
-      final picked = await FilePicker.platform.pickFiles(
+      final item = await FilePicker.pickFile(
         dialogTitle: 'Choisir une sauvegarde',
         type: FileType.custom,
         allowedExtensions: const <String>['json'],
-        withData: true,
       );
-      if (picked == null || picked.files.isEmpty) return;
-      final item = picked.files.single;
-      final bytes = item.bytes ?? (item.path == null ? null : await File(item.path!).readAsBytes());
-      if (bytes == null) throw const FormatException('La sauvegarde est vide ou inaccessible.');
+      if (item == null) return;
+      final bytes = await item.readAsBytes();
+      if (bytes.isEmpty) throw const FormatException('La sauvegarde est vide.');
       final replace = controller.data.students.isEmpty
           ? true
           : await showDialog<bool>(
@@ -141,23 +135,13 @@ class _BulletinScolaireAppState extends State<BulletinScolaireApp> {
               ),
             );
       if (replace == null) return;
-      await controller.importBackup(String.fromCharCodes(bytes), replace: replace);
+      await controller.importBackup(utf8.decode(bytes), replace: replace);
       _message(context, 'La sauvegarde a été restaurée.');
     } catch (error) {
       _message(context, 'Restauration impossible : ' + error.toString(), isError: true);
     }
   }
 
-  Future<void> _printStudent(BuildContext context, Student student) async {
-    try {
-      await Printing.layoutPdf(
-        onLayout: (_) => createReportPdf(controller.data, student, controller.selectedPeriod),
-        name: 'Bulletin-' + student.lastName + '-' + controller.selectedPeriod + '.pdf',
-      );
-    } catch (error) {
-      _message(context, 'Impossible de créer le bulletin : ' + error.toString(), isError: true);
-    }
-  }
 
   void _message(BuildContext context, String message, {bool isError = false}) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
