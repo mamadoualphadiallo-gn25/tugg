@@ -54,14 +54,21 @@ class GradeCalculator {
   static double? classAverage(SchoolData data, String period) =>
       _mean(data.students.map((student) => averageFor(data, student.id, period)));
 
-  static String mention(double? average) {
+  static String mention(double? average, [SchoolProfile? profile]) {
     if (average == null) return 'Non classé';
-    if (average >= 18) return 'Excellent';
-    if (average >= 16) return 'Très bien';
-    if (average >= 14) return 'Bien';
-    if (average >= 12) return 'Assez bien';
-    if (average >= 10) return 'Passable';
-    return 'Insuffisant';
+    final configuredRules = profile?.mentionRules;
+    final rules = List<MentionRule>.from(configuredRules != null && configuredRules.isNotEmpty ? configuredRules : MentionRule.defaults())
+      ..sort((a, b) => a.minimum.compareTo(b.minimum));
+    String? selected;
+    for (final rule in rules) {
+      if (average >= rule.minimum) selected = rule.label;
+    }
+    return selected ?? 'Non classé';
+  }
+
+  static String decision(double? average, SchoolProfile profile) {
+    if (average == null) return 'Non classé';
+    return average >= profile.passThreshold ? profile.passDecision : profile.failDecision;
   }
 
   static double? _directScore(SchoolData data, String studentId, String subjectId, String period) {

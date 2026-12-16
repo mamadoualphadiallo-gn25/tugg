@@ -23,6 +23,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController city;
   late final TextEditingController teacher;
   late final TextEditingController director;
+  late final TextEditingController passThreshold;
+  late final TextEditingController passDecision;
+  late final TextEditingController failDecision;
   bool saving = false;
 
   @override
@@ -39,11 +42,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     city = TextEditingController(text: p.city);
     teacher = TextEditingController(text: p.classTeacher);
     director = TextEditingController(text: p.director);
+    passThreshold = TextEditingController(text: p.passThreshold.toString().replaceAll('.', ','));
+    passDecision = TextEditingController(text: p.passDecision);
+    failDecision = TextEditingController(text: p.failDecision);
   }
 
   @override
   void dispose() {
-    for (final c in <TextEditingController>[schoolName, slogan, ministry, region, district, year, className, city, teacher, director]) {
+    for (final c in <TextEditingController>[schoolName, slogan, ministry, region, district, year, className, city, teacher, director, passThreshold, passDecision, failDecision]) {
       c.dispose();
     }
     super.dispose();
@@ -82,6 +88,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Expanded(child: TextField(controller: teacher, decoration: const InputDecoration(labelText: 'Professeur principal'))),
               const SizedBox(width: 11),
               Expanded(child: TextField(controller: director, decoration: const InputDecoration(labelText: 'Directeur / directrice'))),
+            ]),
+            const SizedBox(height: 11),
+            Row(children: <Widget>[
+              SizedBox(width: 150, child: TextField(controller: passThreshold, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Seuil de réussite / 20'))),
+              const SizedBox(width: 11),
+              Expanded(child: TextField(controller: passDecision, decoration: const InputDecoration(labelText: 'Décision si réussite'))),
+              const SizedBox(width: 11),
+              Expanded(child: TextField(controller: failDecision, decoration: const InputDecoration(labelText: 'Décision si échec'))),
+            ]),
+            const SizedBox(height: 10),
+            Wrap(spacing: 7, runSpacing: 4, children: <Widget>[
+              for (final rule in widget.controller.data.profile.mentionRules)
+                Chip(label: Text(rule.label + ' ≥ ' + rule.minimum.toString().replaceAll('.', ','))),
             ]),
             const SizedBox(height: 15),
             Align(alignment: Alignment.centerRight, child: FilledButton.icon(
@@ -142,6 +161,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       city: city.text.trim(),
       classTeacher: teacher.text.trim(),
       director: director.text.trim(),
+      passThreshold: double.tryParse(passThreshold.text.replaceAll(',', '.')) ?? widget.controller.data.profile.passThreshold,
+      passDecision: passDecision.text.trim(),
+      failDecision: failDecision.text.trim(),
+      mentionRules: widget.controller.data.profile.mentionRules,
     );
     await widget.controller.updateProfile(profile);
     if (mounted) {

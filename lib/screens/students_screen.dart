@@ -81,6 +81,9 @@ class _StudentsScreenState extends State<StudentsScreen> {
     final sex = TextEditingController(text: student?.sex ?? '');
     final birthPlace = TextEditingController(text: student?.birthPlace ?? '');
     final birthDate = TextEditingController(text: student?.birthDate == null ? '' : _date(student!.birthDate!));
+    final guardianName = TextEditingController(text: student?.guardianName ?? '');
+    final guardianPhone = TextEditingController(text: student?.guardianPhone ?? '');
+    final observations = TextEditingController(text: student?.observations ?? '');
 
     final result = await showDialog<Student>(
       context: context,
@@ -107,6 +110,14 @@ class _StudentsScreenState extends State<StudentsScreen> {
                 ]),
                 const SizedBox(height: 10),
                 TextFormField(controller: birthPlace, decoration: const InputDecoration(labelText: 'Lieu de naissance')),
+                const SizedBox(height: 10),
+                Row(children: <Widget>[
+                  Expanded(child: TextFormField(controller: guardianName, decoration: const InputDecoration(labelText: 'Parent / tuteur'))),
+                  const SizedBox(width: 10),
+                  Expanded(child: TextFormField(controller: guardianPhone, decoration: const InputDecoration(labelText: 'Téléphone du parent'))),
+                ]),
+                const SizedBox(height: 10),
+                TextFormField(controller: observations, maxLines: 2, decoration: const InputDecoration(labelText: 'Observations')),
               ]),
             ),
           ),
@@ -127,6 +138,9 @@ class _StudentsScreenState extends State<StudentsScreen> {
                   sex: sex.text.trim(),
                   birthDate: _parseDate(birthDate.text),
                   birthPlace: birthPlace.text.trim(),
+                  guardianName: guardianName.text.trim(),
+                  guardianPhone: guardianPhone.text.trim(),
+                  observations: observations.text.trim(),
                 ),
               );
             },
@@ -141,6 +155,9 @@ class _StudentsScreenState extends State<StudentsScreen> {
     sex.dispose();
     birthDate.dispose();
     birthPlace.dispose();
+    guardianName.dispose();
+    guardianPhone.dispose();
+    observations.dispose();
     if (result != null) await widget.controller.saveStudent(result);
   }
 
@@ -209,7 +226,9 @@ class _StudentCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text((student.registrationNumber.isEmpty ? 'Sans matricule' : student.registrationNumber) +
                   (student.sex.isEmpty ? '' : '   ·   ' + student.sex) +
-                  (student.birthPlace.isEmpty ? '' : '   ·   ' + student.birthPlace),
+                  (student.birthPlace.isEmpty ? '' : '   ·   ' + student.birthPlace) +
+                  (student.guardianName.isEmpty ? '' : '   ·   Parent : ' + student.guardianName) +
+                  (student.guardianPhone.isEmpty ? '' : '   ·   ' + student.guardianPhone),
                   style: const TextStyle(color: AppColors.muted, fontSize: 11)),
             ]),
           ),

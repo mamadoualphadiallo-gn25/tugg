@@ -1,14 +1,19 @@
-import 'package:excel/excel.dart';
+import 'dart:convert';
+
+import 'package:archive/archive.dart';
+import 'package:xml/xml.dart';
 
 import '../models/school_data.dart';
 
 class WorkbookImportResult {
-  WorkbookImportResult(this.data, this.sourceSheets, this.gradeCount);
+  WorkbookImportResult(this.data, this.sourceSheets, this.gradeCounts);
   final SchoolData data;
   final List<String> sourceSheets;
-  final int gradeCount;
+  final Map<String, int> gradeCounts;
   int get studentCount => data.students.length;
   int get subjectCount => data.subjects.length;
+  int get gradeCount => gradeCounts.values.fold<int>(0, (total, count) => total + count);
+  List<String> get emptyGradeSheets => gradeCounts.entries.where((entry) => entry.value == 0).map((entry) => entry.key).toList();
 }
 
 class WorkbookImporter {
@@ -19,185 +24,420 @@ class WorkbookImporter {
   };
 
   static WorkbookImportResult parse(List<int> bytes) {
-    final workbook = Excel.decodeBytes(bytes);
+    if (bytes.isEmpty) throw const FormatException('Le fichier sélectionné est vide.');
+    final workbook = _XlsxWorkbook.read(bytes);
     final data = SchoolData(students: <Student>[], subjects: <Subject>[], grades: <GradeRecord>[]);
     final settings = _findSheet(workbook, 'parametre');
     final roster = _findSheet(workbook, 'inscription') ?? _findRosterSheet(workbook);
-    if (roster == null) throw const FormatException('Aucune feuille avec Matricule, Nom et Prénom n’a été trouvée.');
+    if (roster == null) {
+      throw const FormatException('Aucune feuille avec Matricule, Nom et Prénom n’a été trouvée.');
+    }
+
     _readProfile(data.profile, settings, roster);
+    final headerRow = _findHeaderRow(roster);
+    final registrationColumn = _headerColumn(roster, headerRow, const <String>['matricule'], fallback: 2);
+    final lastNameColumn = _headerColumn(roster, headerRow, const <String>['nom de famille', 'nom'], fallback: 3);
+    final firstNameColumn = _headerColumn(roster, headerRow, const <String>['prenom'], fallback: 4);
+    final sexColumn = _headerColumn(roster, headerRow, const <String>['sexe', 'genre'], fallback: 5);
+    final birthDateColumn = _headerColumn(roster, headerRow, const <String>['date de naissance', 'nee le', 'naissance'], fallback: 6);
+    final birthPlaceColumn = _headerColumn(roster, headerRow, const <String>['lieu de naissance'], fallback: 7);
+    final guardianColumn = _headerColumn(roster, headerRow, const <String>['parent tuteur', 'parent', 'tuteur'], fallback: 8);
+    final phoneColumn = _headerColumn(roster, headerRow, const <String>['telephone', 'tel parent', 'contact'], fallback: 9);
+    final observationsColumn = _headerColumn(roster, headerRow, const <String>['observations', 'observation', 'remarques'], fallback: 10);
 
     final rosterRows = <int, Student>{};
     final byRegistration = <String, Student>{};
-    final start = _normalize(roster.sheetName) == 'inscription' ? 6 : _findHeaderRow(roster) + 1;
-    for (var row = start; row <= roster.maxRows; row++) {
-      final registration = _text(roster, row, 2);
-      final lastName = _text(roster, row, 3);
-      final firstName = _text(roster, row, 4);
+    for (var row = headerRow + 1; row <= roster.maxRows; row++) {
+      final registration = _text(roster, row, registrationColumn);
+      final lastName = _text(roster, row, lastNameColumn);
+      final firstName = _text(roster, row, firstNameColumn);
       if (lastName.isEmpty && firstName.isEmpty) continue;
       final student = Student(
+        id: 'xlsx-row-' + row.toString(),
         registrationNumber: registration,
         lastName: lastName,
         firstName: firstName,
-        sex: _text(roster, row, 5),
-        birthDate: _date(roster, row, 6),
-        birthPlace: _text(roster, row, 7),
+        sex: _text(roster, row, sexColumn),
+        birthDate: _date(_text(roster, row, birthDateColumn)),
+        birthPlace: _text(roster, row, birthPlaceColumn),
+        guardianName: _text(roster, row, guardianColumn),
+        guardianPhone: _text(roster, row, phoneColumn),
+        observations: _text(roster, row, observationsColumn),
       );
       data.students.add(student);
       rosterRows[row] = student;
       if (registration.isNotEmpty) byRegistration[_normalize(registration)] = student;
     }
-    if (data.students.isEmpty) throw const FormatException('Aucun élève reconnu dans la feuille d’inscription.');
+    if (data.students.isEmpty) {
+      throw const FormatException('La feuille d’inscription a été trouvée, mais aucun élève n’a été reconnu.');
+    }
 
     if (settings != null) {
       for (var row = 10; row <= 21; row++) {
         final name = _text(settings, row, 1);
         if (name.isEmpty) continue;
         final coefficient = _number(settings, row, 2) ?? 1;
-        data.subjects.add(Subject(name: name, coefficient: coefficient > 0 ? coefficient : 1, order: data.subjects.length + 1));
-      }
-    }
-    if (data.subjects.isEmpty) {
-      for (final sheet in workbook.tables.values) {
-        if (!_months.containsKey(_normalize(sheet.sheetName))) continue;
-        for (var column = 6; column <= 17; column++) {
-          final name = _text(sheet, 5, column);
-          if (name.isNotEmpty) data.subjects.add(Subject(name: name, coefficient: _number(sheet, 4, column) ?? 1, order: data.subjects.length + 1));
-        }
-        break;
+        data.subjects.add(Subject(
+          name: name,
+          coefficient: coefficient > 0 ? coefficient : 1,
+          order: data.subjects.length + 1,
+        ));
       }
     }
 
-    final subjects = <String, Subject>{};
-    for (final subject in data.subjects) {
-      subjects[_normalize(subject.name)] = subject;
-    }
+    final subjectsByName = <String, Subject>{
+      for (final subject in data.subjects) _normalize(subject.name): subject,
+    };
     final sourceSheets = <String>[];
-    for (final sheet in workbook.tables.values) {
-      final month = _months[_normalize(sheet.sheetName)];
+    final gradeCounts = <String, int>{};
+    for (final sheet in workbook.sheets.values) {
+      final month = _months[_normalize(sheet.name)];
       if (month == null) continue;
-      sourceSheets.add(sheet.sheetName);
+      sourceSheets.add(sheet.name);
+      gradeCounts[month] = 0;
+
       final columns = <int, Subject>{};
-      for (var column = 6; column <= 17; column++) {
-        var name = _text(sheet, 5, column);
-        if (name.isEmpty && column - 6 < data.subjects.length) name = data.subjects[column - 6].name;
+      for (var column = 6; column <= 17 && column <= sheet.maxColumns; column++) {
+        final name = _text(sheet, 5, column);
         if (name.isEmpty) continue;
-        final key = _normalize(name);
-        var subject = subjects[key];
-        if (subject == null) {
-          subject = Subject(name: name, coefficient: 1, order: data.subjects.length + 1);
-          data.subjects.add(subject);
-          subjects[key] = subject;
-        }
+        var subject = subjectsByName[_normalize(name)];
         final coefficient = _number(sheet, 4, column);
-        if (coefficient != null && coefficient > 0) subject.coefficient = coefficient;
+        if (subject == null) {
+          if (coefficient != null && coefficient <= 0) continue;
+          subject = Subject(name: name, coefficient: coefficient ?? 1, order: data.subjects.length + 1);
+          data.subjects.add(subject);
+          subjectsByName[_normalize(name)] = subject;
+        } else if (coefficient != null && coefficient > 0) {
+          subject.coefficient = coefficient;
+        }
         columns[column] = subject;
       }
+
       for (var row = 6; row <= sheet.maxRows; row++) {
         final registration = _text(sheet, row, 2);
-        final student = registration.isNotEmpty ? byRegistration[_normalize(registration)] : rosterRows[row];
+        final student = registration.isNotEmpty
+            ? byRegistration[_normalize(registration)]
+            : rosterRows[row];
         if (student == null) continue;
         for (final entry in columns.entries) {
           final score = _number(sheet, row, entry.key);
-          if (score != null && score >= 0 && score <= 20) {
-            data.grades.add(GradeRecord(studentId: student.id, subjectId: entry.value.id, period: month, score: score));
-          }
+          if (score == null || score < 0 || score > 20) continue;
+          data.grades.add(GradeRecord(
+            studentId: student.id,
+            subjectId: entry.value.id,
+            period: month,
+            score: score,
+          ));
+          gradeCounts[month] = (gradeCounts[month] ?? 0) + 1;
         }
       }
     }
-    if (sourceSheets.isEmpty) throw const FormatException('Aucune feuille mensuelle de notes reconnue.');
-    return WorkbookImportResult(data, sourceSheets, data.grades.length);
+
+    if (sourceSheets.isEmpty) {
+      throw const FormatException('Aucune feuille mensuelle de notes reconnue.');
+    }
+    return WorkbookImportResult(data, sourceSheets, gradeCounts);
   }
 
-  static Sheet? _findSheet(Excel workbook, String name) {
-    for (final sheet in workbook.tables.values) {
-      if (_normalize(sheet.sheetName) == name) return sheet;
+  static _XlsxSheet? _findSheet(_XlsxWorkbook workbook, String name) {
+    for (final sheet in workbook.sheets.values) {
+      if (_normalize(sheet.name) == name) return sheet;
     }
     return null;
   }
 
-  static Sheet? _findRosterSheet(Excel workbook) {
-    for (final sheet in workbook.tables.values) {
-      for (var row = 1; row <= 12; row++) {
-        final text = <String>[_text(sheet, row, 1), _text(sheet, row, 2), _text(sheet, row, 3), _text(sheet, row, 4), _text(sheet, row, 5)].map(_normalize).join(' ');
+  static _XlsxSheet? _findRosterSheet(_XlsxWorkbook workbook) {
+    for (final sheet in workbook.sheets.values) {
+      if (_months.containsKey(_normalize(sheet.name))) continue;
+      for (var row = 1; row <= 15 && row <= sheet.maxRows; row++) {
+        final text = List<String>.generate(
+          sheet.maxColumns < 12 ? sheet.maxColumns : 12,
+          (index) => _normalize(_text(sheet, row, index + 1)),
+        ).join(' ');
         if (text.contains('matricule') && text.contains('nom') && text.contains('prenom')) return sheet;
       }
     }
     return null;
   }
 
-  static int _findHeaderRow(Sheet sheet) {
-    for (var row = 1; row <= 12; row++) {
-      final text = <String>[_text(sheet, row, 1), _text(sheet, row, 2), _text(sheet, row, 3)].map(_normalize).join(' ');
+  static int _findHeaderRow(_XlsxSheet sheet) {
+    for (var row = 1; row <= 20 && row <= sheet.maxRows; row++) {
+      final text = List<String>.generate(
+        sheet.maxColumns < 14 ? sheet.maxColumns : 14,
+        (index) => _normalize(_text(sheet, row, index + 1)),
+      ).join(' ');
       if (text.contains('matricule') && text.contains('nom') && text.contains('prenom')) return row;
     }
     return 5;
   }
 
-  static void _readProfile(SchoolProfile profile, Sheet? settings, Sheet roster) {
+  static int _headerColumn(_XlsxSheet sheet, int row, List<String> aliases, {required int fallback}) {
+    for (var column = 1; column <= sheet.maxColumns; column++) {
+      final header = _normalize(_text(sheet, row, column));
+      if (aliases.any((alias) => header == alias)) return column;
+    }
+    for (var column = 1; column <= sheet.maxColumns; column++) {
+      final header = _normalize(_text(sheet, row, column));
+      if (aliases.any((alias) => header.contains(alias))) return column;
+    }
+    return fallback;
+  }
+
+  static void _readProfile(SchoolProfile profile, _XlsxSheet? settings, _XlsxSheet roster) {
     if (settings != null) {
-      final className = _text(settings, 4, 2);
-      final teacher = _text(settings, 6, 2);
+      final school = _setting(settings, const <String>['ecole', 'nom de lecole']);
+      final className = _setting(settings, const <String>['classe']);
+      final year = _setting(settings, const <String>['annee scolaire']);
+      final teacher = _setting(settings, const <String>['titulaire de la classe', 'titulaire']);
+      if (school.isNotEmpty) profile.schoolName = school;
       if (className.isNotEmpty) profile.className = className;
+      if (year.isNotEmpty) profile.schoolYear = year;
       if (teacher.isNotEmpty) profile.classTeacher = teacher;
+
+      final threshold = _number(settings, 25, 2);
+      if (threshold != null && threshold >= 0 && threshold <= 20) profile.passThreshold = threshold;
+      for (var row = 25; row <= 31; row++) {
+        final label = _normalize(_text(settings, row, 1));
+        final value = _text(settings, row, 2);
+        if (value.isEmpty || _number(settings, row, 2) != null) continue;
+        if (label.contains('reussite') || label.contains('admis') || label.contains('passage')) {
+          profile.passDecision = value;
+        } else if (label.contains('echec') || label.contains('redouble') || label.contains('exclusion')) {
+          profile.failDecision = value;
+        }
+      }
+
+      final rules = <MentionRule>[];
+      for (var row = 33; row <= 42; row++) {
+        final label = _text(settings, row, 1);
+        final minimum = _number(settings, row, 2);
+        if (label.isEmpty || minimum == null || minimum < 0 || minimum > 20) continue;
+        rules.add(MentionRule(label: label, minimum: minimum));
+      }
+      if (rules.isNotEmpty) {
+        rules.sort((a, b) => a.minimum.compareTo(b.minimum));
+        profile.mentionRules = rules;
+      }
     }
-    final match = RegExp(r'École\s*:\s*(.*?)\s*\|\s*Classe\s*:\s*(.*?)\s*\|\s*Année scolaire\s*:\s*(.*)', caseSensitive: false).firstMatch(_text(roster, 2, 1));
+
+    final fallback = _text(roster, 2, 1);
+    final match = RegExp(
+      r'(?:É|E)cole\s*:\s*(.*?)\s*\|\s*Classe\s*:\s*(.*?)\s*\|\s*(?:Année|Annee) scolaire\s*:\s*(.*)',
+      caseSensitive: false,
+    ).firstMatch(fallback);
     if (match != null) {
-      profile.schoolName = match.group(1)?.trim() ?? profile.schoolName;
-      profile.className = match.group(2)?.trim() ?? profile.className;
-      profile.schoolYear = match.group(3)?.trim() ?? profile.schoolYear;
+      final school = match.group(1)?.trim() ?? '';
+      final className = match.group(2)?.trim() ?? '';
+      final year = match.group(3)?.trim() ?? '';
+      if (school.isNotEmpty) profile.schoolName = school;
+      if (className.isNotEmpty) profile.className = className;
+      if (year.isNotEmpty) profile.schoolYear = year;
     }
   }
 
-  static String _text(Sheet sheet, int row, int column) {
-    if (row < 1 || column < 1 || row > sheet.rows.length) return '';
-    final cells = sheet.rows[row - 1];
-    if (column > cells.length) return '';
-    final value = cells[column - 1]?.value;
-    return switch (value) {
-      null => '',
-      TextCellValue() => value.value.toString().trim(),
-      IntCellValue() => value.value.toString(),
-      DoubleCellValue() => value.value.toString(),
-      BoolCellValue() => value.value ? 'TRUE' : 'FALSE',
-      DateCellValue() => _dateString(value.asDateTimeLocal()),
-      DateTimeCellValue() => _dateString(value.asDateTimeLocal()),
-      TimeCellValue() => value.toString(),
-      FormulaCellValue() => '',
-    };
+  static String _setting(_XlsxSheet sheet, List<String> labels) {
+    for (var row = 1; row <= sheet.maxRows; row++) {
+      final label = _normalize(_text(sheet, row, 1));
+      if (labels.any((item) => label == item || label.startsWith(item))) {
+        return _text(sheet, row, 2);
+      }
+    }
+    return '';
   }
 
-  static double? _number(Sheet sheet, int row, int column) {
-    if (row < 1 || row > sheet.rows.length || column < 1 || column > sheet.rows[row - 1].length) return null;
-    final value = sheet.rows[row - 1][column - 1]?.value;
-    if (value is IntCellValue) return value.value.toDouble();
-    if (value is DoubleCellValue) return value.value;
-    return double.tryParse(_text(sheet, row, column).replaceAll(' ', '').replaceAll(',', '.'));
+  static String _text(_XlsxSheet sheet, int row, int column) =>
+      sheet.valueAt(row, column)?.trim() ?? '';
+
+  static double? _number(_XlsxSheet sheet, int row, int column) {
+    final value = _text(sheet, row, column)
+        .replaceAll(' ', '')
+        .replaceAll('\u00a0', '')
+        .replaceAll(',', '.');
+    return double.tryParse(value);
   }
 
-  static DateTime? _date(Sheet sheet, int row, int column) {
-    if (row < 1 || row > sheet.rows.length || column < 1 || column > sheet.rows[row - 1].length) return null;
-    final value = sheet.rows[row - 1][column - 1]?.value;
-    if (value is DateCellValue) return value.asDateTimeLocal();
-    if (value is DateTimeCellValue) return value.asDateTimeLocal();
-    final text = _text(sheet, row, column);
+  static DateTime? _date(String value) {
+    final text = value.trim();
+    if (text.isEmpty) return null;
     final iso = DateTime.tryParse(text);
     if (iso != null) return iso;
-    final match = RegExp(r'^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$').firstMatch(text.trim());
+    final serial = double.tryParse(text.replaceAll(',', '.'));
+    if (serial != null && serial >= 20000 && serial <= 80000) {
+      return DateTime(1899, 12, 30).add(Duration(days: serial.floor()));
+    }
+    final match = RegExp(r'^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$').firstMatch(text);
     if (match == null) return null;
     final day = int.tryParse(match.group(1) ?? '');
     final month = int.tryParse(match.group(2) ?? '');
     var year = int.tryParse(match.group(3) ?? '');
     if (day == null || month == null || year == null) return null;
-    if (year < 100) year += 2000;
-    return DateTime(year, month, day);
+    if (year < 100) year += year < 50 ? 2000 : 1900;
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    final date = DateTime(year, month, day);
+    return date.day == day && date.month == month ? date : null;
   }
-
-  static String _dateString(DateTime date) => date.year.toString() + '-' + date.month.toString().padLeft(2, '0') + '-' + date.day.toString().padLeft(2, '0');
 
   static String _normalize(String input) {
     var value = input.trim().toLowerCase();
-    const replacements = <String, String>{'à': 'a', 'á': 'a', 'â': 'a', 'ä': 'a', 'ç': 'c', 'è': 'e', 'é': 'e', 'ê': 'e', 'ë': 'e', 'î': 'i', 'ï': 'i', 'ô': 'o', 'ö': 'o', 'ù': 'u', 'ú': 'u', 'û': 'u', 'ü': 'u'};
+    const replacements = <String, String>{
+      'à': 'a', 'á': 'a', 'â': 'a', 'ä': 'a', 'ç': 'c',
+      'è': 'e', 'é': 'e', 'ê': 'e', 'ë': 'e', 'î': 'i',
+      'ï': 'i', 'ô': 'o', 'ö': 'o', 'ù': 'u', 'ú': 'u',
+      'û': 'u', 'ü': 'u', 'œ': 'oe',
+    };
     replacements.forEach((from, to) => value = value.replaceAll(from, to));
-    return value;
+    return value.replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim().replaceAll(RegExp(r'\s+'), ' ');
+  }
+}
+
+class _XlsxWorkbook {
+  _XlsxWorkbook(this.sheets);
+
+  final Map<String, _XlsxSheet> sheets;
+
+  static _XlsxWorkbook read(List<int> bytes) {
+    Archive archive;
+    try {
+      archive = ZipDecoder().decodeBytes(bytes);
+    } catch (_) {
+      throw const FormatException('Le fichier n’est pas un classeur Excel .xlsx valide.');
+    }
+
+    final workbookFile = archive.findFile('xl/workbook.xml');
+    final relationshipsFile = archive.findFile('xl/_rels/workbook.xml.rels');
+    if (workbookFile == null || relationshipsFile == null) {
+      throw const FormatException('Le fichier Excel ne contient pas les éléments nécessaires du classeur.');
+    }
+    final workbookXml = _decode(workbookFile.content);
+    final relationshipsXml = _decode(relationshipsFile.content);
+    final workbookDocument = XmlDocument.parse(workbookXml);
+    final relationshipsDocument = XmlDocument.parse(relationshipsXml);
+
+    final relationships = <String, String>{};
+    for (final relation in _elements(relationshipsDocument.rootElement, 'Relationship')) {
+      final id = _attribute(relation, 'Id');
+      final target = _attribute(relation, 'Target');
+      if (id != null && target != null) relationships[id] = _worksheetPath(target);
+    }
+
+    final sharedStrings = <String>[];
+    final sharedFile = archive.findFile('xl/sharedStrings.xml');
+    if (sharedFile != null) {
+      final sharedDocument = XmlDocument.parse(_decode(sharedFile.content));
+      for (final item in _elements(sharedDocument.rootElement, 'si')) {
+        sharedStrings.add(_elements(item, 't').map((element) => element.innerText).join());
+      }
+    }
+
+    final sheets = <String, _XlsxSheet>{};
+    for (final sheetElement in _elements(workbookDocument.rootElement, 'sheet')) {
+      final name = _attribute(sheetElement, 'name');
+      final relationshipId = _attribute(sheetElement, 'id', namespaceUri: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships') ??
+          _attribute(sheetElement, 'id');
+      if (name == null || relationshipId == null) continue;
+      final path = relationships[relationshipId];
+      if (path == null) continue;
+      final file = archive.findFile(path);
+      if (file == null) continue;
+      final document = XmlDocument.parse(_decode(file.content));
+      sheets[name] = _XlsxSheet.read(name, document, sharedStrings);
+    }
+    if (sheets.isEmpty) {
+      throw const FormatException('Aucun onglet lisible n’a été trouvé dans le classeur.');
+    }
+    return _XlsxWorkbook(sheets);
+  }
+
+  static String _decode(dynamic content) {
+    if (content is! List<int>) {
+      throw const FormatException('Une partie du classeur Excel est illisible.');
+    }
+    try {
+      return utf8.decode(content);
+    } catch (_) {
+      throw const FormatException('Le fichier Excel contient un élément XML invalide.');
+    }
+  }
+
+  static String _worksheetPath(String target) {
+    var path = target.replaceAll('\\', '/');
+    while (path.startsWith('/')) {
+      path = path.substring(1);
+    }
+    if (!path.startsWith('xl/')) path = 'xl/' + path;
+    if (path.contains('../')) {
+      throw const FormatException('Le classeur contient un chemin d’onglet invalide.');
+    }
+    return path;
+  }
+
+  static Iterable<XmlElement> _elements(XmlElement parent, String localName) sync* {
+    for (final child in parent.children.whereType<XmlElement>()) {
+      if (child.name.local == localName) yield child;
+      yield* _elements(child, localName);
+    }
+  }
+
+  static String? _attribute(XmlElement element, String localName, {String? namespaceUri}) {
+    for (final attribute in element.attributes) {
+      if (attribute.name.local != localName) continue;
+      if (namespaceUri != null && attribute.name.namespaceUri != namespaceUri) continue;
+      return attribute.value;
+    }
+    return null;
+  }
+}
+
+class _XlsxSheet {
+  _XlsxSheet(this.name, this._rows, this.maxRows, this.maxColumns);
+
+  final String name;
+  final Map<int, Map<int, String>> _rows;
+  final int maxRows;
+  final int maxColumns;
+
+  String? valueAt(int row, int column) => _rows[row]?[column];
+
+  static _XlsxSheet read(String name, XmlDocument document, List<String> sharedStrings) {
+    final rows = <int, Map<int, String>>{};
+    var maxRow = 0;
+    var maxColumn = 0;
+    for (final rowElement in _XlsxWorkbook._elements(document.rootElement, 'row')) {
+      final rowNumber = int.tryParse(_XlsxWorkbook._attribute(rowElement, 'r') ?? '');
+      if (rowNumber == null || rowNumber < 1) continue;
+      maxRow = rowNumber > maxRow ? rowNumber : maxRow;
+      final row = rows.putIfAbsent(rowNumber, () => <int, String>{});
+      for (final cell in rowElement.children.whereType<XmlElement>().where((element) => element.name.local == 'c')) {
+        final reference = _XlsxWorkbook._attribute(cell, 'r');
+        if (reference == null) continue;
+        final column = _columnNumber(reference);
+        if (column == null || column < 1) continue;
+        maxColumn = column > maxColumn ? column : maxColumn;
+        final type = _XlsxWorkbook._attribute(cell, 't') ?? '';
+        final inlineText = _XlsxWorkbook._elements(cell, 't').map((element) => element.innerText).join();
+        final valueElements = cell.children.whereType<XmlElement>().where((element) => element.name.local == 'v').toList();
+        final rawValue = valueElements.isEmpty ? '' : valueElements.first.innerText;
+        if (type == 'inlineStr') {
+          row[column] = inlineText;
+        } else if (type == 's') {
+          final index = int.tryParse(rawValue);
+          row[column] = index != null && index >= 0 && index < sharedStrings.length ? sharedStrings[index] : '';
+        } else {
+          row[column] = rawValue.isNotEmpty ? rawValue : inlineText;
+        }
+      }
+    }
+    return _XlsxSheet(name, rows, maxRow, maxColumn);
+  }
+
+  static int? _columnNumber(String reference) {
+    final match = RegExp(r'^([A-Z]+)', caseSensitive: false).firstMatch(reference);
+    final letters = match?.group(1)?.toUpperCase();
+    if (letters == null) return null;
+    var result = 0;
+    for (final unit in letters.codeUnits) {
+      result = result * 26 + unit - 64;
+    }
+    return result;
   }
 }

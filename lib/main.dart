@@ -89,10 +89,45 @@ class _BulletinScolaireAppState extends State<BulletinScolaireApp> {
         replace = choice;
       }
       final result = await controller.importWorkbook(bytes, replace: replace);
-      _message(context, result.studentCount.toString() + ' élèves, ' + result.subjectCount.toString() +
-          ' matières et ' + result.gradeCount.toString() + ' notes importés depuis ' + result.sourceSheets.length.toString() + ' feuilles mensuelles.');
+      if (!context.mounted) return;
+      final guardians = result.data.students.where((student) => student.guardianName.isNotEmpty || student.guardianPhone.isNotEmpty).length;
+      final emptyPeriods = result.emptyGradeSheets;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Importation terminée'),
+          content: SizedBox(
+            width: 430,
+            child: SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: <Widget>[
+                Text(result.data.profile.schoolName, style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(result.data.profile.className + ' · ' + result.data.profile.schoolYear),
+                const SizedBox(height: 12),
+                Text(result.studentCount.toString() + ' élèves, dont ' + guardians.toString() + ' avec contact parent/tuteur'),
+                Text(result.subjectCount.toString() + ' matières'),
+                Text(result.gradeCount.toString() + ' notes importées'),
+                const SizedBox(height: 10),
+                const Text('Notes par mois', style: TextStyle(fontWeight: FontWeight.w700)),
+                for (final entry in result.gradeCounts.entries)
+                  Text(entry.key + ' : ' + entry.value.toString()),
+                if (emptyPeriods.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Text(
+                    'Aucune note saisie dans : ' + emptyPeriods.join(', ') + '. Ces onglets sont restés vides dans le fichier.',
+                    style: const TextStyle(color: Color(0xFF9A5B12)),
+                  ),
+                ],
+              ]),
+            ),
+          ),
+          actions: <Widget>[
+            FilledButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Fermer')),
+          ],
+        ),
+      );
     } catch (error) {
-      _message(context, 'Import impossible : ' + error.toString(), isError: true);
+      final detail = error is FormatException ? error.message.toString() : error.toString();
+      _message(context, 'Import impossible : ' + detail, isError: true);
     }
   }
 

@@ -43,7 +43,11 @@ class SchoolProfile {
     this.city = 'CONAKRY',
     this.classTeacher = '',
     this.director = '',
-  });
+    this.passThreshold = 10,
+    this.passDecision = 'Admis(e)',
+    this.failDecision = 'Redouble',
+    List<MentionRule>? mentionRules,
+  }) : mentionRules = mentionRules ?? MentionRule.defaults();
 
   String ministry;
   String region;
@@ -55,6 +59,10 @@ class SchoolProfile {
   String city;
   String classTeacher;
   String director;
+  double passThreshold;
+  String passDecision;
+  String failDecision;
+  List<MentionRule> mentionRules;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'ministry': ministry,
@@ -67,6 +75,10 @@ class SchoolProfile {
         'city': city,
         'classTeacher': classTeacher,
         'director': director,
+        'passThreshold': passThreshold,
+        'passDecision': passDecision,
+        'failDecision': failDecision,
+        'mentionRules': mentionRules.map((rule) => rule.toJson()).toList(),
       };
 
   factory SchoolProfile.fromJson(Map<String, dynamic> json) => SchoolProfile(
@@ -80,7 +92,37 @@ class SchoolProfile {
         city: json['city'] as String? ?? 'CONAKRY',
         classTeacher: json['classTeacher'] as String? ?? '',
         director: json['director'] as String? ?? '',
+        passThreshold: (json['passThreshold'] as num?)?.toDouble() ?? 10,
+        passDecision: json['passDecision'] as String? ?? 'Admis(e)',
+        failDecision: json['failDecision'] as String? ?? 'Redouble',
+        mentionRules: (json['mentionRules'] as List? ?? const <dynamic>[])
+            .whereType<Map>()
+            .map((item) => MentionRule.fromJson(Map<String, dynamic>.from(item)))
+            .toList(),
       );
+}
+
+class MentionRule {
+  MentionRule({required this.label, required this.minimum});
+
+  String label;
+  double minimum;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{'label': label, 'minimum': minimum};
+
+  factory MentionRule.fromJson(Map<String, dynamic> json) => MentionRule(
+        label: json['label'] as String? ?? '',
+        minimum: (json['minimum'] as num?)?.toDouble() ?? 0,
+      );
+
+  static List<MentionRule> defaults() => <MentionRule>[
+        MentionRule(label: 'Insuffisant', minimum: 0),
+        MentionRule(label: 'Passable', minimum: 10),
+        MentionRule(label: 'Assez bien', minimum: 12),
+        MentionRule(label: 'Bien', minimum: 14),
+        MentionRule(label: 'Très bien', minimum: 16),
+        MentionRule(label: 'Excellent', minimum: 18),
+      ];
 }
 
 class Student {
@@ -92,6 +134,9 @@ class Student {
     this.sex = '',
     this.birthDate,
     this.birthPlace = '',
+    this.guardianName = '',
+    this.guardianPhone = '',
+    this.observations = '',
   }) : id = id ?? DateTime.now().microsecondsSinceEpoch.toString();
 
   final String id;
@@ -101,6 +146,9 @@ class Student {
   String sex;
   DateTime? birthDate;
   String birthPlace;
+  String guardianName;
+  String guardianPhone;
+  String observations;
 
   String get fullName => <String>[lastName.trim(), firstName.trim()].where((e) => e.isNotEmpty).join(' ');
 
@@ -112,6 +160,9 @@ class Student {
         'sex': sex,
         'birthDate': birthDate?.toIso8601String(),
         'birthPlace': birthPlace,
+        'guardianName': guardianName,
+        'guardianPhone': guardianPhone,
+        'observations': observations,
       };
 
   factory Student.fromJson(Map<String, dynamic> json) => Student(
@@ -122,6 +173,9 @@ class Student {
         sex: json['sex'] as String? ?? '',
         birthDate: DateTime.tryParse(json['birthDate'] as String? ?? ''),
         birthPlace: json['birthPlace'] as String? ?? '',
+        guardianName: json['guardianName'] as String? ?? '',
+        guardianPhone: json['guardianPhone'] as String? ?? '',
+        observations: json['observations'] as String? ?? '',
       );
 }
 

@@ -136,6 +136,18 @@ class AppController extends ChangeNotifier {
     data.profile.schoolYear = _choose(incoming.profile.schoolYear, data.profile.schoolYear);
     data.profile.className = _choose(incoming.profile.className, data.profile.className);
     data.profile.classTeacher = _choose(incoming.profile.classTeacher, data.profile.classTeacher);
+    data.profile.ministry = _choose(incoming.profile.ministry, data.profile.ministry);
+    data.profile.region = _choose(incoming.profile.region, data.profile.region);
+    data.profile.district = _choose(incoming.profile.district, data.profile.district);
+    data.profile.slogan = _choose(incoming.profile.slogan, data.profile.slogan);
+    data.profile.city = _choose(incoming.profile.city, data.profile.city);
+    data.profile.director = _choose(incoming.profile.director, data.profile.director);
+    data.profile.passThreshold = incoming.profile.passThreshold;
+    data.profile.passDecision = incoming.profile.passDecision;
+    data.profile.failDecision = incoming.profile.failDecision;
+    if (incoming.profile.mentionRules.isNotEmpty) {
+      data.profile.mentionRules = incoming.profile.mentionRules;
+    }
     final subjects = <String, Subject>{};
     for (final subject in data.subjects) {
       subjects[_key(subject.name)] = subject;
@@ -179,6 +191,9 @@ class AppController extends ChangeNotifier {
         existing.sex = student.sex;
         existing.birthDate = student.birthDate;
         existing.birthPlace = student.birthPlace;
+        existing.guardianName = student.guardianName;
+        existing.guardianPhone = student.guardianPhone;
+        existing.observations = student.observations;
         studentMap[student.id] = existing.id;
       }
     }
@@ -200,5 +215,15 @@ class AppController extends ChangeNotifier {
   static String _choose(String incoming, String current) =>
       incoming.trim().isNotEmpty ? incoming : current;
 
-  static String _key(String value) => value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+  static String _key(String value) {
+    var key = value.trim().toLowerCase();
+    const replacements = <String, String>{
+      'à': 'a', 'á': 'a', 'â': 'a', 'ä': 'a', 'ç': 'c',
+      'è': 'e', 'é': 'e', 'ê': 'e', 'ë': 'e', 'î': 'i',
+      'ï': 'i', 'ô': 'o', 'ö': 'o', 'ù': 'u', 'ú': 'u',
+      'û': 'u', 'ü': 'u', 'œ': 'oe',
+    };
+    replacements.forEach((from, to) => key = key.replaceAll(from, to));
+    return key.replaceAll(RegExp(r'\s+'), ' ');
+  }
 }

@@ -40,7 +40,7 @@ Future<Uint8List> createReportPdf(SchoolData data, Student student, String perio
         _cell(subject.name, left: true, bold: true),
         _cell(_number(subject.coefficient)),
         _cell(score == null ? '—' : _number(score)),
-        _cell(GradeCalculator.mention(score)),
+        _cell(GradeCalculator.mention(score, data.profile)),
       ],
     ));
   }
@@ -93,6 +93,8 @@ Future<Uint8List> createReportPdf(SchoolData data, Student student, String perio
           _identity('Nom', student.lastName),
           _identity('Prénom', student.firstName),
           _identity('Né(e) le', student.birthDate == null ? '' : _date(student.birthDate!)),
+          _identity('Parent / tuteur', student.guardianName),
+          _identity('Téléphone parent', student.guardianPhone),
         ])),
         pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: <pw.Widget>[
           _identity('Évaluation', period),
@@ -123,6 +125,8 @@ Future<Uint8List> createReportPdf(SchoolData data, Student student, String perio
         pw.Expanded(child: _summary('APPRÉCIATION', GradeCalculator.mention(average), navy)),
         pw.Expanded(child: _summary('MENTION', GradeCalculator.mention(average), rose)),
       ]),
+      pw.SizedBox(height: 9),
+      pw.Align(alignment: pw.Alignment.centerLeft, child: _summary('DÉCISION', GradeCalculator.decision(average, data.profile), navy)),
       pw.Spacer(),
       pw.Align(alignment: pw.Alignment.centerRight, child: pw.Text(data.profile.city + ', le ' + _date(DateTime.now()), style: pw.TextStyle(color: navy, fontSize: 10))),
       pw.SizedBox(height: 20),
