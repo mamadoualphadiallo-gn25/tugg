@@ -76,7 +76,7 @@ jobs:
       - name: Publier les fichiers téléchargeables
         uses: actions/upload-artifact@v4
         with:
-          name: BulletinScolaire-Windows-${{ github.ref_name }}
+          name: BulletinScolaire-Windows-${{ github.run_number }}
           path: |
             artifacts/portable/BulletinScolaire.exe
             artifacts/installer/BulletinScolaire-Setup.exe
