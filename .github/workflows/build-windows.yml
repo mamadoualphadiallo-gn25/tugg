@@ -63,7 +63,9 @@ jobs:
           if (-not $compiler) { throw "Le compilateur Inno Setup est introuvable." }
           $releaseDir = Join-Path $env:GITHUB_WORKSPACE "build/windows/x64/runner/Release"
           $outputDir = Join-Path $env:GITHUB_WORKSPACE "artifacts/installer"
-          & $compiler "/DAppVersion=$env:APP_VERSION" "/DPublishDir=$releaseDir" "/DOutputDir=$outputDir" "installer/BulletinScolaire.iss"
+          $env:PUBLISH_DIR = $releaseDir
+          $env:OUTPUT_DIR = $outputDir
+          & $compiler "installer/BulletinScolaire.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Publier les fichiers téléchargeables

@@ -1,6 +1,6 @@
-#define AppVersion GetEnv("AppVersion")
-#define PublishDir GetEnv("PublishDir")
-#define OutputDir GetEnv("OutputDir")
+#define AppVersion GetEnv("APP_VERSION")
+#define PublishDir GetEnv("PUBLISH_DIR")
+#define OutputDir GetEnv("OUTPUT_DIR")
 
 [Setup]
 AppId={{9B869378-6C78-44AB-ACAF-6A728D436041}
