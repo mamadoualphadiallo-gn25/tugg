@@ -145,6 +145,8 @@ class AppController extends ChangeNotifier {
     data.profile.passThreshold = incoming.profile.passThreshold;
     data.profile.passDecision = incoming.profile.passDecision;
     data.profile.failDecision = incoming.profile.failDecision;
+    data.profile.annualPassDecision = incoming.profile.annualPassDecision;
+    data.profile.annualFailDecision = incoming.profile.annualFailDecision;
     if (incoming.profile.mentionRules.isNotEmpty) {
       data.profile.mentionRules = incoming.profile.mentionRules;
     }

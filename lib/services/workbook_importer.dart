@@ -66,7 +66,7 @@ class WorkbookImporter {
       );
       data.students.add(student);
       rosterRows[row] = student;
-      if (registration.isNotEmpty) byRegistration[_normalize(registration)] = student;
+      if (registration.isNotEmpty) byRegistration[_registrationKey(registration)] = student;
     }
     if (data.students.isEmpty) {
       throw const FormatException('La feuille d’inscription a été trouvée, mais aucun élève n’a été reconnu.');
@@ -115,9 +115,12 @@ class WorkbookImporter {
 
       for (var row = 6; row <= sheet.maxRows; row++) {
         final registration = _text(sheet, row, 2);
-        final student = registration.isNotEmpty
-            ? byRegistration[_normalize(registration)]
-            : rosterRows[row];
+        final studentByRegistration = registration.isNotEmpty
+            ? byRegistration[_registrationKey(registration)]
+            : null;
+        // Workbook monthly sheets preserve roster row order; row fallback handles numeric IDs
+        // whose display formatting differs between sheets (for example 001 and 1).
+        final student = studentByRegistration ?? rosterRows[row];
         if (student == null) continue;
         for (final entry in columns.entries) {
           final score = _number(sheet, row, entry.key);
@@ -150,11 +153,7 @@ class WorkbookImporter {
     for (final sheet in workbook.sheets.values) {
       if (_months.containsKey(_normalize(sheet.name))) continue;
       for (var row = 1; row <= 15 && row <= sheet.maxRows; row++) {
-        final text = List<String>.generate(
-          sheet.maxColumns < 12 ? sheet.maxColumns : 12,
-          (index) => _normalize(_text(sheet, row, index + 1)),
-        ).join(' ');
-        if (text.contains('matricule') && text.contains('nom') && text.contains('prenom')) return sheet;
+        if (_isRosterHeader(sheet, row)) return sheet;
       }
     }
     return null;
@@ -162,13 +161,20 @@ class WorkbookImporter {
 
   static int _findHeaderRow(_XlsxSheet sheet) {
     for (var row = 1; row <= 20 && row <= sheet.maxRows; row++) {
-      final text = List<String>.generate(
-        sheet.maxColumns < 14 ? sheet.maxColumns : 14,
-        (index) => _normalize(_text(sheet, row, index + 1)),
-      ).join(' ');
-      if (text.contains('matricule') && text.contains('nom') && text.contains('prenom')) return row;
+      if (_isRosterHeader(sheet, row)) return row;
     }
     return 5;
+  }
+
+  static bool _isRosterHeader(_XlsxSheet sheet, int row) {
+    final columns = <String, int>{};
+    for (var column = 1; column <= sheet.maxColumns && column <= 14; column++) {
+      final header = _normalize(_text(sheet, row, column));
+      if (header == 'matricule') columns['matricule'] = column;
+      if (header == 'nom') columns['nom'] = column;
+      if (header == 'prenom') columns['prenom'] = column;
+    }
+    return columns.length == 3 && columns.values.toSet().length == 3;
   }
 
   static int _headerColumn(_XlsxSheet sheet, int row, List<String> aliases, {required int fallback}) {
@@ -196,16 +202,14 @@ class WorkbookImporter {
 
       final threshold = _number(settings, 25, 2);
       if (threshold != null && threshold >= 0 && threshold <= 20) profile.passThreshold = threshold;
-      for (var row = 25; row <= 31; row++) {
-        final label = _normalize(_text(settings, row, 1));
-        final value = _text(settings, row, 2);
-        if (value.isEmpty || _number(settings, row, 2) != null) continue;
-        if (label.contains('reussite') || label.contains('admis') || label.contains('passage')) {
-          profile.passDecision = value;
-        } else if (label.contains('echec') || label.contains('redouble') || label.contains('exclusion')) {
-          profile.failDecision = value;
-        }
-      }
+      final passDecision = _text(settings, 26, 2);
+      final failDecision = _text(settings, 27, 2);
+      final annualPassDecision = _text(settings, 28, 2);
+      final annualFailDecision = _text(settings, 29, 2);
+      if (passDecision.isNotEmpty) profile.passDecision = passDecision;
+      if (failDecision.isNotEmpty) profile.failDecision = failDecision;
+      if (annualPassDecision.isNotEmpty) profile.annualPassDecision = annualPassDecision;
+      if (annualFailDecision.isNotEmpty) profile.annualFailDecision = annualFailDecision;
 
       final rules = <MentionRule>[];
       for (var row = 33; row <= 42; row++) {
@@ -275,6 +279,178 @@ class WorkbookImporter {
     if (month < 1 || month > 12 || day < 1 || day > 31) return null;
     final date = DateTime(year, month, day);
     return date.day == day && date.month == month ? date : null;
+  }
+
+  static String _registrationKey(String input) {
+    final normalized = _normalize(input);
+    if (RegExp(r'^\\d+
+    var value = input.trim().toLowerCase();
+    const replacements = <String, String>{
+      'à': 'a', 'á': 'a', 'â': 'a', 'ä': 'a', 'ç': 'c',
+      'è': 'e', 'é': 'e', 'ê': 'e', 'ë': 'e', 'î': 'i',
+      'ï': 'i', 'ô': 'o', 'ö': 'o', 'ù': 'u', 'ú': 'u',
+      'û': 'u', 'ü': 'u', 'œ': 'oe',
+    };
+    replacements.forEach((from, to) => value = value.replaceAll(from, to));
+    return value.replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim().replaceAll(RegExp(r'\s+'), ' ');
+  }
+}
+
+class _XlsxWorkbook {
+  _XlsxWorkbook(this.sheets);
+
+  final Map<String, _XlsxSheet> sheets;
+
+  static _XlsxWorkbook read(List<int> bytes) {
+    Archive archive;
+    try {
+      archive = ZipDecoder().decodeBytes(bytes);
+    } catch (_) {
+      throw const FormatException('Le fichier n’est pas un classeur Excel .xlsx valide.');
+    }
+
+    final workbookFile = archive.findFile('xl/workbook.xml');
+    final relationshipsFile = archive.findFile('xl/_rels/workbook.xml.rels');
+    if (workbookFile == null || relationshipsFile == null) {
+      throw const FormatException('Le fichier Excel ne contient pas les éléments nécessaires du classeur.');
+    }
+    final workbookXml = _decode(workbookFile.content);
+    final relationshipsXml = _decode(relationshipsFile.content);
+    final workbookDocument = XmlDocument.parse(workbookXml);
+    final relationshipsDocument = XmlDocument.parse(relationshipsXml);
+
+    final relationships = <String, String>{};
+    for (final relation in _elements(relationshipsDocument.rootElement, 'Relationship')) {
+      final id = _attribute(relation, 'Id');
+      final target = _attribute(relation, 'Target');
+      if (id != null && target != null) relationships[id] = _worksheetPath(target);
+    }
+
+    final sharedStrings = <String>[];
+    final sharedFile = archive.findFile('xl/sharedStrings.xml');
+    if (sharedFile != null) {
+      final sharedDocument = XmlDocument.parse(_decode(sharedFile.content));
+      for (final item in _elements(sharedDocument.rootElement, 'si')) {
+        sharedStrings.add(_elements(item, 't').map((element) => element.innerText).join());
+      }
+    }
+
+    final sheets = <String, _XlsxSheet>{};
+    for (final sheetElement in _elements(workbookDocument.rootElement, 'sheet')) {
+      final name = _attribute(sheetElement, 'name');
+      final relationshipId = _attribute(sheetElement, 'id', namespaceUri: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships') ??
+          _attribute(sheetElement, 'id');
+      if (name == null || relationshipId == null) continue;
+      final path = relationships[relationshipId];
+      if (path == null) continue;
+      final file = archive.findFile(path);
+      if (file == null) continue;
+      final document = XmlDocument.parse(_decode(file.content));
+      sheets[name] = _XlsxSheet.read(name, document, sharedStrings);
+    }
+    if (sheets.isEmpty) {
+      throw const FormatException('Aucun onglet lisible n’a été trouvé dans le classeur.');
+    }
+    return _XlsxWorkbook(sheets);
+  }
+
+  static String _decode(dynamic content) {
+    if (content is! List<int>) {
+      throw const FormatException('Une partie du classeur Excel est illisible.');
+    }
+    try {
+      return utf8.decode(content);
+    } catch (_) {
+      throw const FormatException('Le fichier Excel contient un élément XML invalide.');
+    }
+  }
+
+  static String _worksheetPath(String target) {
+    var path = target.replaceAll('\\', '/');
+    while (path.startsWith('/')) {
+      path = path.substring(1);
+    }
+    if (!path.startsWith('xl/')) path = 'xl/' + path;
+    if (path.contains('../')) {
+      throw const FormatException('Le classeur contient un chemin d’onglet invalide.');
+    }
+    return path;
+  }
+
+  static Iterable<XmlElement> _elements(XmlElement parent, String localName) sync* {
+    for (final child in parent.children.whereType<XmlElement>()) {
+      if (child.name.local == localName) yield child;
+      yield* _elements(child, localName);
+    }
+  }
+
+  static String? _attribute(XmlElement element, String localName, {String? namespaceUri}) {
+    for (final attribute in element.attributes) {
+      if (attribute.name.local != localName) continue;
+      if (namespaceUri != null && attribute.name.namespaceUri != namespaceUri) continue;
+      return attribute.value;
+    }
+    return null;
+  }
+}
+
+class _XlsxSheet {
+  _XlsxSheet(this.name, this._rows, this.maxRows, this.maxColumns);
+
+  final String name;
+  final Map<int, Map<int, String>> _rows;
+  final int maxRows;
+  final int maxColumns;
+
+  String? valueAt(int row, int column) => _rows[row]?[column];
+
+  static _XlsxSheet read(String name, XmlDocument document, List<String> sharedStrings) {
+    final rows = <int, Map<int, String>>{};
+    var maxRow = 0;
+    var maxColumn = 0;
+    for (final rowElement in _XlsxWorkbook._elements(document.rootElement, 'row')) {
+      final rowNumber = int.tryParse(_XlsxWorkbook._attribute(rowElement, 'r') ?? '');
+      if (rowNumber == null || rowNumber < 1) continue;
+      maxRow = rowNumber > maxRow ? rowNumber : maxRow;
+      final row = rows.putIfAbsent(rowNumber, () => <int, String>{});
+      for (final cell in rowElement.children.whereType<XmlElement>().where((element) => element.name.local == 'c')) {
+        final reference = _XlsxWorkbook._attribute(cell, 'r');
+        if (reference == null) continue;
+        final column = _columnNumber(reference);
+        if (column == null || column < 1) continue;
+        maxColumn = column > maxColumn ? column : maxColumn;
+        final type = _XlsxWorkbook._attribute(cell, 't') ?? '';
+        final inlineText = _XlsxWorkbook._elements(cell, 't').map((element) => element.innerText).join();
+        final valueElements = cell.children.whereType<XmlElement>().where((element) => element.name.local == 'v').toList();
+        final rawValue = valueElements.isEmpty ? '' : valueElements.first.innerText;
+        if (type == 'inlineStr') {
+          row[column] = inlineText;
+        } else if (type == 's') {
+          final index = int.tryParse(rawValue);
+          row[column] = index != null && index >= 0 && index < sharedStrings.length ? sharedStrings[index] : '';
+        } else {
+          row[column] = rawValue.isNotEmpty ? rawValue : inlineText;
+        }
+      }
+    }
+    return _XlsxSheet(name, rows, maxRow, maxColumn);
+  }
+
+  static int? _columnNumber(String reference) {
+    final match = RegExp(r'^([A-Z]+)', caseSensitive: false).firstMatch(reference);
+    final letters = match?.group(1)?.toUpperCase();
+    if (letters == null) return null;
+    var result = 0;
+    for (final unit in letters.codeUnits) {
+      result = result * 26 + unit - 64;
+    }
+    return result;
+  }
+}
+).hasMatch(normalized)) {
+      return int.tryParse(normalized)?.toString() ?? normalized;
+    }
+    return normalized;
   }
 
   static String _normalize(String input) {

@@ -66,8 +66,11 @@ class GradeCalculator {
     return selected ?? 'Non classé';
   }
 
-  static String decision(double? average, SchoolProfile profile) {
+  static String decision(double? average, SchoolProfile profile, {bool annual = false}) {
     if (average == null) return 'Non classé';
+    if (annual) {
+      return average >= profile.passThreshold ? profile.annualPassDecision : profile.annualFailDecision;
+    }
     return average >= profile.passThreshold ? profile.passDecision : profile.failDecision;
   }
 

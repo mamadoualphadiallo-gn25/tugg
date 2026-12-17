@@ -78,7 +78,7 @@ class _BulletinScolaireAppState extends State<BulletinScolaireApp> {
           context: context,
           builder: (dialogContext) => AlertDialog(
             title: const Text('Importer le classeur'),
-            content: const Text('Le classeur contient les inscriptions, les matières et les notes des périodes mensuelles. Comment l’ajouter aux données déjà présentes ?'),
+            content: const Text('Le classeur contient les inscriptions, les matières et les notes mensuelles. Si vous aviez déjà importé ce fichier avec des noms incorrects ou 0 note, choisissez « Remplacer les données » pour corriger les anciennes fiches.'),
             actions: <Widget>[
               TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Fusionner')),
               FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Remplacer les données')),

@@ -126,7 +126,7 @@ Future<Uint8List> createReportPdf(SchoolData data, Student student, String perio
         pw.Expanded(child: _summary('MENTION', GradeCalculator.mention(average), rose)),
       ]),
       pw.SizedBox(height: 9),
-      pw.Align(alignment: pw.Alignment.centerLeft, child: _summary('DÉCISION', GradeCalculator.decision(average, data.profile), navy)),
+      pw.Align(alignment: pw.Alignment.centerLeft, child: _summary('DÉCISION', GradeCalculator.decision(average, data.profile, annual: period == SchoolPeriods.annual), navy)),
       pw.Spacer(),
       pw.Align(alignment: pw.Alignment.centerRight, child: pw.Text(data.profile.city + ', le ' + _date(DateTime.now()), style: pw.TextStyle(color: navy, fontSize: 10))),
       pw.SizedBox(height: 20),

@@ -26,6 +26,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController passThreshold;
   late final TextEditingController passDecision;
   late final TextEditingController failDecision;
+  late final TextEditingController annualPassDecision;
+  late final TextEditingController annualFailDecision;
   bool saving = false;
 
   @override
@@ -45,11 +47,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     passThreshold = TextEditingController(text: p.passThreshold.toString().replaceAll('.', ','));
     passDecision = TextEditingController(text: p.passDecision);
     failDecision = TextEditingController(text: p.failDecision);
+    annualPassDecision = TextEditingController(text: p.annualPassDecision);
+    annualFailDecision = TextEditingController(text: p.annualFailDecision);
   }
 
   @override
   void dispose() {
-    for (final c in <TextEditingController>[schoolName, slogan, ministry, region, district, year, className, city, teacher, director, passThreshold, passDecision, failDecision]) {
+    for (final c in <TextEditingController>[schoolName, slogan, ministry, region, district, year, className, city, teacher, director, passThreshold, passDecision, failDecision, annualPassDecision, annualFailDecision]) {
       c.dispose();
     }
     super.dispose();
@@ -96,6 +100,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Expanded(child: TextField(controller: passDecision, decoration: const InputDecoration(labelText: 'Décision si réussite'))),
               const SizedBox(width: 11),
               Expanded(child: TextField(controller: failDecision, decoration: const InputDecoration(labelText: 'Décision si échec'))),
+            ]),
+            const SizedBox(height: 11),
+            Row(children: <Widget>[
+              Expanded(child: TextField(controller: annualPassDecision, decoration: const InputDecoration(labelText: 'Décision annuelle si réussite'))),
+              const SizedBox(width: 11),
+              Expanded(child: TextField(controller: annualFailDecision, decoration: const InputDecoration(labelText: 'Décision annuelle si échec'))),
             ]),
             const SizedBox(height: 10),
             Wrap(spacing: 7, runSpacing: 4, children: <Widget>[
@@ -164,6 +174,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       passThreshold: double.tryParse(passThreshold.text.replaceAll(',', '.')) ?? widget.controller.data.profile.passThreshold,
       passDecision: passDecision.text.trim(),
       failDecision: failDecision.text.trim(),
+      annualPassDecision: annualPassDecision.text.trim(),
+      annualFailDecision: annualFailDecision.text.trim(),
       mentionRules: widget.controller.data.profile.mentionRules,
     );
     await widget.controller.updateProfile(profile);

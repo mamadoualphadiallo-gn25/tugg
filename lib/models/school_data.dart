@@ -45,7 +45,9 @@ class SchoolProfile {
     this.director = '',
     this.passThreshold = 10,
     this.passDecision = 'Admis(e)',
-    this.failDecision = 'Redouble',
+    this.failDecision = 'Ajourné(e)',
+    this.annualPassDecision = 'Passe en classe supérieure',
+    this.annualFailDecision = 'Redouble',
     List<MentionRule>? mentionRules,
   }) : mentionRules = mentionRules ?? MentionRule.defaults();
 
@@ -62,6 +64,8 @@ class SchoolProfile {
   double passThreshold;
   String passDecision;
   String failDecision;
+  String annualPassDecision;
+  String annualFailDecision;
   List<MentionRule> mentionRules;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -78,6 +82,8 @@ class SchoolProfile {
         'passThreshold': passThreshold,
         'passDecision': passDecision,
         'failDecision': failDecision,
+        'annualPassDecision': annualPassDecision,
+        'annualFailDecision': annualFailDecision,
         'mentionRules': mentionRules.map((rule) => rule.toJson()).toList(),
       };
 
@@ -94,7 +100,9 @@ class SchoolProfile {
         director: json['director'] as String? ?? '',
         passThreshold: (json['passThreshold'] as num?)?.toDouble() ?? 10,
         passDecision: json['passDecision'] as String? ?? 'Admis(e)',
-        failDecision: json['failDecision'] as String? ?? 'Redouble',
+        failDecision: json['failDecision'] as String? ?? 'Ajourné(e)',
+        annualPassDecision: json['annualPassDecision'] as String? ?? 'Passe en classe supérieure',
+        annualFailDecision: json['annualFailDecision'] as String? ?? 'Redouble',
         mentionRules: (json['mentionRules'] as List? ?? const <dynamic>[])
             .whereType<Map>()
             .map((item) => MentionRule.fromJson(Map<String, dynamic>.from(item)))
